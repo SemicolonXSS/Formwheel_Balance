@@ -32,6 +32,16 @@
     <p>욕심과 안전 사이에서 균형을 잡아라.</p>
   </section>
 
+  <section class="card" id="practiceCard" style="padding:18px;margin-bottom:16px">
+<h2>오프라인 전략 연습</h2><p>10라운드 동안 점수와 위험도를 관리하세요. 온라인 방이나 계정 없이 연습할 수 있어요.</p>
+<button class="btn btnPrimary" id="practiceStart" type="button">연습 시작</button>
+<div id="practiceGame" hidden><p id="practiceStats" role="status"></p><p id="practiceHint"></p>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn btnLight" data-practice="steady">안정 획득 +10점</button><button class="btn btnLight" data-practice="focus">집중 +20점 / 위험 +15</button><button class="btn btnLight" data-practice="rest">정비 +3점 / 위험 −25</button></div>
+<ol id="practiceHistory" aria-label="연습 기록"></ol><button class="btn btnLight" id="practiceEnd" type="button">연습 종료</button></div>
+</section>
+<script>
+(()=>{const $=id=>document.getElementById(id);let round=0,score=0,risk=0;const buttons=[...document.querySelectorAll('[data-practice]')];function render(){ $('practiceStats').textContent='라운드 '+round+'/10 · 점수 '+score+' · 위험도 '+risk+'/100';$('practiceHint').textContent=round===10?'연습 완료! 기록을 확인하고 다시 도전하세요.':'위험도가 100에 도달하면 20점이 감소하고 위험도가 50으로 돌아갑니다.';buttons.forEach(b=>b.disabled=round===10); }$('practiceStart').onclick=()=>{round=score=risk=0;$('practiceHistory').replaceChildren();$('practiceGame').hidden=false;$('practiceStart').textContent='다시 시작';render();};$('practiceEnd').onclick=()=>{$('practiceGame').hidden=true;$('practiceStart').textContent='연습 시작';};buttons.forEach(b=>b.onclick=()=>{if(round>=10)return;const a=b.dataset.practice;let label;if(a==='steady'){score+=10;label='안정 획득';}else if(a==='focus'){score+=20;risk+=15;label='집중';}else{score+=3;risk=Math.max(0,risk-25);label='정비';}if(risk>=100){score-=20;risk=50;label+=' · 과부하';}round++;const li=document.createElement('li');li.textContent=round+'R · '+label+' · '+score+'점 / 위험 '+risk;$('practiceHistory').prepend(li);render();});})();
+</script>
   <!-- SETUP -->
   <section id="setup" class="card setup">
 
