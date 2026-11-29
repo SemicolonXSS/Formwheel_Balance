@@ -404,7 +404,7 @@ document.querySelectorAll(".action").forEach(btn=>{
 
   btn.onclick = async ()=>{
 
-    if(!localState?.meta?.started){
+    if(!localState?.meta?.started||localState.meta.finished||localState.players?.[playerId]?.ready){
       return;
     }
 
@@ -422,12 +422,16 @@ document.querySelectorAll(".action").forEach(btn=>{
     document.getElementById("waiting").textContent =
       "선택 완료! 다른 플레이어를 기다리는 중...";
 
-    await update(playerRef(),{
-      action:selectedAction,
-      ready:true
-    });
-
-    checkRoundReady();
+    try{
+      await update(playerRef(),{action:selectedAction,ready:true});
+      await checkRoundReady();
+    }catch(error){
+      if(!localState?.players?.[playerId]?.ready){
+        selectedAction=null;
+        btn.classList.remove("selected");
+      }
+      document.getElementById("waiting").textContent="연결 또는 저장 상태를 확인해 주세요.";
+    }
 
   };
 
