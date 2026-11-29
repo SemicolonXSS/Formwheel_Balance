@@ -35,12 +35,12 @@
   <section class="card" id="practiceCard" style="padding:18px;margin-bottom:16px">
 <h2>오프라인 전략 연습</h2><p>10라운드 동안 점수와 위험도를 관리하세요. 온라인 방이나 계정 없이 연습할 수 있어요.</p>
 <button class="btn btnPrimary" id="practiceStart" type="button">연습 시작</button>
-<div id="practiceGame" hidden><p id="practiceStats" role="status"></p><p id="practiceHint"></p>
+<div id="practiceGame" hidden><p id="practiceStats" role="status"></p><p id="practiceHint"></p><label for="practiceRisk">위험도</label><progress id="practiceRisk" max="100" value="0" style="width:100%"></progress><p id="practiceBest" role="status"></p><button class="btn btnLight" id="practiceUndo" type="button" disabled>이전 행동 취소</button>
 <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn btnLight" data-practice="steady">안정 획득 +10점</button><button class="btn btnLight" data-practice="focus">집중 +20점 / 위험 +15</button><button class="btn btnLight" data-practice="rest">정비 +3점 / 위험 −25</button></div>
 <ol id="practiceHistory" aria-label="연습 기록"></ol><button class="btn btnLight" id="practiceEnd" type="button">연습 종료</button></div>
 </section>
 <script>
-(()=>{const $=id=>document.getElementById(id);let round=0,score=0,risk=0;const buttons=[...document.querySelectorAll('[data-practice]')];function render(){ $('practiceStats').textContent='라운드 '+round+'/10 · 점수 '+score+' · 위험도 '+risk+'/100';$('practiceHint').textContent=round===10?'연습 완료! 기록을 확인하고 다시 도전하세요.':'위험도가 100에 도달하면 20점이 감소하고 위험도가 50으로 돌아갑니다.';buttons.forEach(b=>b.disabled=round===10); }$('practiceStart').onclick=()=>{round=score=risk=0;$('practiceHistory').replaceChildren();$('practiceGame').hidden=false;$('practiceStart').textContent='다시 시작';render();};$('practiceEnd').onclick=()=>{$('practiceGame').hidden=true;$('practiceStart').textContent='연습 시작';};buttons.forEach(b=>b.onclick=()=>{if(round>=10)return;const a=b.dataset.practice;let label;if(a==='steady'){score+=10;label='안정 획득';}else if(a==='focus'){score+=20;risk+=15;label='집중';}else{score+=3;risk=Math.max(0,risk-25);label='정비';}if(risk>=100){score-=20;risk=50;label+=' · 과부하';}round++;const li=document.createElement('li');li.textContent=round+'R · '+label+' · '+score+'점 / 위험 '+risk;$('practiceHistory').prepend(li);render();});})();
+(()=>{const $=id=>document.getElementById(id);let round=0,score=0,risk=0,history=[];let best=0;try{best=Math.max(0,Number(localStorage.getItem("fw_balance_practice_best")||0)||0)}catch{}const buttons=[...document.querySelectorAll('[data-practice]')];function render(){ $("practiceRisk").value=risk;$("practiceUndo").disabled=!history.length||round===10;$("practiceBest").textContent="이 기기 최고 연습 점수: "+best+"점"; $('practiceStats').textContent='라운드 '+round+'/10 · 점수 '+score+' · 위험도 '+risk+'/100';$('practiceHint').textContent=round===10?'연습 완료! 기록을 확인하고 다시 도전하세요.':'위험도가 100에 도달하면 20점이 감소하고 위험도가 50으로 돌아갑니다.';buttons.forEach(b=>b.disabled=round===10); }$('practiceStart').onclick=()=>{round=score=risk=0;history=[];$('practiceHistory').replaceChildren();$('practiceGame').hidden=false;$('practiceStart').textContent='다시 시작';render();};$('practiceEnd').onclick=()=>{$('practiceGame').hidden=true;$('practiceStart').textContent='연습 시작';};$('practiceUndo').onclick=()=>{if(!history.length||round===10)return;({round,score,risk}=history.pop());$('practiceHistory').firstElementChild?.remove();render()};buttons.forEach(b=>b.onclick=()=>{if(round>=10)return;history.push({round,score,risk});const a=b.dataset.practice;let label;if(a==='steady'){score+=10;label='안정 획득';}else if(a==='focus'){score+=20;risk+=15;label='집중';}else{score+=3;risk=Math.max(0,risk-25);label='정비';}if(risk>=100){score-=20;risk=50;label+=' · 과부하';}round++;if(round===10&&score>best){best=score;try{localStorage.setItem('fw_balance_practice_best',String(best))}catch{}}const li=document.createElement('li');li.textContent=round+'R · '+label+' · '+score+'점 / 위험 '+risk;$('practiceHistory').prepend(li);render();});})();
 </script>
   <!-- SETUP -->
   <section id="setup" class="card setup">
@@ -49,7 +49,7 @@
     <details class="note" style="margin:10px 0 16px"><summary style="cursor:pointer;font-weight:800">📖 게임 방법 보기</summary><p>닉네임을 입력한 뒤 방을 만들거나 4자리 코드로 참가하세요. 최소 2명이 필요하고 방장이 시작합니다. 라운드마다 행동을 선택해 위험도와 점수를 조절하세요.</p></details>
 
     <input
-      id="nickname"
+      id="nickname" aria-label="닉네임"
       maxlength="12"
       placeholder="닉네임을 입력하세요 (최대 12자)"
     >
@@ -65,7 +65,7 @@
     </div>
 
     <div id="joinArea" style="display:none;margin-top:12px">
-      <input id="roomInput" maxlength="4" placeholder="4자리 방 코드">
+      <input id="roomInput" aria-label="4자리 방 코드" maxlength="4" placeholder="4자리 방 코드">
       <button
         class="btn btnPrimary"
         id="joinConfirm"
