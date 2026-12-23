@@ -13,6 +13,12 @@ import {
 }
 from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
+import {
+  getAuth,
+  signInAnonymously
+}
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
 
 /* =========================
    FIREBASE
@@ -31,6 +37,14 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
+const auth = getAuth(app);
+
+/* 기존 Formwheel 로그인이 있으면 그대로 쓰고, 없으면 익명 로그인 */
+async function ensureAuth(){
+  await auth.authStateReady();
+  if(!auth.currentUser) await signInAnonymously(auth);
+  return auth.currentUser.uid;
+}
 
 
 /* =========================
@@ -38,6 +52,7 @@ const db = getDatabase(app);
 ========================= */
 
 const MAX_PLAYERS = 4;
+const SEATS = ["s0","s1","s2","s3"];
 const MAX_ROUNDS = 10;
 
 const ACTIONS = {
@@ -66,10 +81,6 @@ const nicknameEl = document.getElementById("nickname");
 /* =========================
    HELPERS
 ========================= */
-
-function randomId(){
-  return crypto.randomUUID().replace(/-/g,"").slice(0,8);
-}
 
 function roomCode(){
   return String(1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000);
@@ -109,6 +120,10 @@ function hide(el){
    SETUP
 ========================= */
 
+function newPlayer(seat,uid,name){
+  return {id:seat,uid,name:name.slice(0,12),score:0,risk:0,ready:false};
+}
+
 document.getElementById("createBtn").onclick = async ()=>{
 
   const name = nicknameEl.value.trim();
@@ -118,36 +133,38 @@ document.getElementById("createBtn").onclick = async ()=>{
     return;
   }
 
-  playerId = randomId();
-  roomId = roomCode();
-  isHost = true;
+  const button = document.getElementById("createBtn");
+  button.disabled = true;
 
-  const data = {
+  try{
+    const uid = await ensureAuth();
+    let lastError;
 
-    meta:{
-      host:playerId,
-      started:false,
-      round:0,
-      maxRounds:MAX_ROUNDS
-    },
-
-    players:{
-      [playerId]:{
-        id:playerId,
-        name:name.slice(0,12),
-        score:0,
-        risk:0,
-        action:null,
-        ready:false
+    /* 사용 중인 방 코드면 규칙이 거절하므로 다른 코드로 재시도 */
+    for(let attempt=0;attempt<5;attempt++){
+      roomId = roomCode();
+      try{
+        await set(gameRef(),{
+          meta:{host:"s0",started:false,round:0,maxRounds:MAX_ROUNDS},
+          players:{s0:newPlayer("s0",uid,name)}
+        });
+        playerId = "s0";
+        isHost = true;
+        enterLobby();
+        listenRoom();
+        return;
+      }catch(error){
+        lastError = error;
       }
     }
 
-  };
-
-  await set(gameRef(),data);
-
-  enterLobby();
-  listenRoom();
+    throw lastError;
+  }catch(error){
+    console.error(error);
+    alert("방을 만들지 못했습니다. 연결 상태를 확인해 주세요.");
+  }finally{
+    button.disabled = false;
+  }
 };
 
 
@@ -176,45 +193,44 @@ document.getElementById("joinConfirm").onclick = async ()=>{
     return;
   }
 
-  roomId = code;
+  const button = document.getElementById("joinConfirm");
+  button.disabled = true;
 
-  const snap = await get(ref(db,`balance/${roomId}`));
+  try{
+    const uid = await ensureAuth();
+    const snap = await get(ref(db,`balance/${code}`));
+    const state = snap.val();
 
-  if(!snap.exists()){
-    alert("존재하지 않는 방입니다.");
-    return;
-  }
-
-  const state = snap.val();
-  const players = getPlayers(state);
-
-  if(players.length >= MAX_PLAYERS){
-    alert("방이 가득 찼습니다.");
-    return;
-  }
-
-  if(state.meta.started){
-    alert("이미 시작된 게임입니다.");
-    return;
-  }
-
-  playerId = randomId();
-  isHost = false;
-
-  await set(
-    ref(db,`balance/${roomId}/players/${playerId}`),
-    {
-      id:playerId,
-      name:name.slice(0,12),
-      score:0,
-      risk:0,
-      action:null,
-      ready:false
+    if(!state?.meta || !state.players){
+      alert("존재하지 않는 방입니다.");
+      return;
     }
-  );
 
-  enterLobby();
-  listenRoom();
+    if(state.meta.started){
+      alert("이미 시작된 게임입니다.");
+      return;
+    }
+
+    const seat = SEATS.find(id=>!state.players[id]);
+
+    if(!seat){
+      alert("방이 가득 찼습니다.");
+      return;
+    }
+
+    roomId = code;
+    await set(ref(db,`balance/${code}/players/${seat}`),newPlayer(seat,uid,name));
+
+    playerId = seat;
+    isHost = false;
+    enterLobby();
+    listenRoom();
+  }catch(error){
+    console.error(error);
+    alert("참가하지 못했습니다. 다시 시도해 주세요.");
+  }finally{
+    button.disabled = false;
+  }
 };
 
 
@@ -271,13 +287,13 @@ function listenRoom(){
 
     const previousRound=localState?.meta?.round;
     localState = state;
-    if(!state.players?.[state.meta.host] || (state.meta.started && getPlayers(state).length<2 && !state.meta.finished)){
-      runTransaction(gameRef(),current=>{
-        if(!current)return;const ids=Object.keys(current.players||{});let changed=false;
-        if(!current.players?.[current.meta.host]){current.meta.host=ids[0]||"";changed=true;}
-        if(current.meta.started&&ids.length<2&&!current.meta.finished){current.meta.finished=true;changed=true;}
-        return changed?current:undefined;
-      },{applyLocally:false}).catch(()=>{});
+    /* 호스트가 나가면 남은 첫 번째 자리가 이어받음 */
+    if(!state.players?.[state.meta.host]){
+      if(SEATS.find(id=>state.players?.[id])===playerId){
+        set(ref(db,`balance/${roomId}/meta/host`),playerId).catch(console.error);
+      }
+    }else if(state.meta.host===playerId && state.meta.started && !state.meta.finished && getPlayers(state).length<2){
+      set(ref(db,`balance/${roomId}/meta/finished`),true).catch(console.error);
     }
     if(previousRound!==state.meta.round){selectedAction=null;document.querySelectorAll(".action").forEach(x=>x.classList.remove("selected"));}
     if(state.meta.started&&!state.meta.finished&&getPlayers(state).every(p=>p.ready)&&state.meta.host===playerId)resolveRound(state);
