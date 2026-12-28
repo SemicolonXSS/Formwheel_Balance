@@ -178,6 +178,26 @@ document.getElementById("joinBtn").onclick = ()=>{
 };
 
 
+async function claimSeat(code,uid,name,initial){
+  let state=initial;
+  for(const candidate of SEATS){
+    if(!state?.meta||state.meta.started)return null;
+    const own=SEATS.find(id=>state.players?.[id]?.uid===uid);
+    if(own)throw Error("이미 참가한 계정입니다. 기존 탭으로 돌아가 주세요.");
+    if(state.players?.[candidate])continue;
+    const target=ref(db,`balance/${code}/players/${candidate}`);
+    try{
+      const claim=await runTransaction(target,value=>value===null?newPlayer(candidate,uid,name):undefined,{applyLocally:false});
+      if(claim.committed&&claim.snapshot.val()?.uid===uid)return candidate;
+    }catch(error){
+      if(!/permission/i.test(String(error.code||error.message)))throw error;
+    }
+    state=(await get(ref(db,`balance/${code}`))).val();
+  }
+  if(state?.meta&&!state.meta.started&&SEATS.some(id=>state.players?.[id]?.uid===uid))throw Error("이미 참가한 계정입니다. 기존 탭으로 돌아가 주세요.");
+  return null;
+}
+
 document.getElementById("joinConfirm").onclick = async ()=>{
 
   const name = nicknameEl.value.trim();
@@ -211,23 +231,19 @@ document.getElementById("joinConfirm").onclick = async ()=>{
       return;
     }
 
-    const seat = SEATS.find(id=>!state.players[id]);
-
+    const seat = await claimSeat(code,uid,name,state);
     if(!seat){
-      alert("방이 가득 찼습니다.");
+      alert("방이 가득 찼거나 방 상태가 변경되었습니다. 다시 시도해주세요.");
       return;
     }
-
     roomId = code;
-    await set(ref(db,`balance/${code}/players/${seat}`),newPlayer(seat,uid,name));
-
     playerId = seat;
-    isHost = false;
+    isHost = state.meta.host===seat;
     enterLobby();
     listenRoom();
   }catch(error){
     console.error(error);
-    alert("참가하지 못했습니다. 다시 시도해 주세요.");
+    alert(error.message==="이미 참가한 계정입니다. 기존 탭으로 돌아가 주세요."?error.message:"참가하지 못했습니다. 다시 시도해 주세요.");
   }finally{
     button.disabled = false;
   }
